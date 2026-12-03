@@ -62,12 +62,12 @@ CWS リスティングの本文（〜16,000 字）。**プレーンテキスト*
 >
 > 1. **Local-first.** All saved posts live in your browser's IndexedDB on your own device. Nothing is uploaded to the developer or to any third party.
 > 2. **No account, no server.** There is no sign-up, no login, no syncing service, no analytics, no telemetry. The developer operates no backend.
-> 3. **Reproduces the post as it looked when you saved it.** The post body, author, posted-at timestamp, attached media, the quoted post's ID, and the OP's self-reply thread context are all captured at save time.
+> 3. **Reproduces the post as it looked when you saved it.** The post body, author, posted-at timestamp, attached media, and the quoted post's ID are captured at save time. On the post detail page, you can pick replies to save together with the post.
 >
 > ▼ What it does
 >
 > - Adds a save button next to each post on X. One click stores the post locally.
-> - Captures self-reply threads (the OP's reply chain to themselves) so that long-form threads and serialized comics stay together.
+> - Lets you pick replies (including other users') on the post detail page and save them together with the post as one thread.
 > - Saves a reference to the quoted post if there is one.
 > - Bundles a viewer page where you can sort (by saved date, posted date, replies / reposts / likes, or random), filter (by tag, user, time range, or keyword), and inline-expand threads.
 > - Lightbox view of saved images and videos with frame counters.
@@ -100,12 +100,12 @@ CWS リスティングの本文（〜16,000 字）。**プレーンテキスト*
 >
 > 1. **ローカル完結。** 保存した投稿はすべて、あなたのブラウザの IndexedDB（同じ端末内）に置かれます。開発者や第三者にアップロードされることはありません。
 > 2. **アカウント不要・サーバ不要。** 登録・ログイン・同期サービス・解析・telemetry のいずれもありません。開発者はサーバを一切運用しません。
-> 3. **保存時点の状態を再現できる。** 投稿本文・著者・投稿日時・添付メディア・引用元 ID・OP のセルフリプライ（連投スレッド）まで、保存時の情報を取得します。
+> 3. **保存時点の状態を再現できる。** 投稿本文・著者・投稿日時・添付メディア・引用元 ID は保存時の情報を取得します。投稿詳細ページでリプライを選び、投稿と一緒に保存できます。
 >
 > ▼ できること
 >
 > - X の各投稿に保存ボタンを追加。1 クリックでローカルに保存します。
-> - OP のセルフリプライ連投（自分自身への返信チェーン）もスレッドとしてまとめて保存。長文連投や連投漫画もバラけません。
+> - 投稿詳細ページでリプライ（他ユーザーのものも含む）を選び、投稿と一緒に 1 つのスレッドとして保存できます。
 > - 引用元投稿の ID とパーマリンクも保存します。
 > - 同梱の viewer ページで、保存日／投稿日／リプライ・リポスト・いいね数／ランダムで並べ替え、タグ・ユーザー・期間・キーワードで絞り込み、スレッドはインラインで展開できます。
 > - 画像・動画はライトボックスで全画面表示（コマ番号オーバーレイ付き）。
@@ -148,18 +148,6 @@ CWS は permission ごとに正当化を入力する欄がある。1 つずつ�
 
 **JA:** 保存済み投稿のローカル IndexedDB（キャッシュ済みメディア blob を含む）を、ブラウザの既定 origin 容量制限を超えて拡張するために必要です。本拡張の目的そのものが「ユーザー自身の端末内に容量制限のない個人アーカイブを持つこと」であるため必須です。
 
-### `cookies`
-
-**EN:** Required to read **only** the `ct0` CSRF cookie from `x.com` / `twitter.com`. That cookie is needed to compose authenticated requests to the user's own X session's GraphQL endpoint (`TweetDetail`) so the extension can capture the full post and its thread context as the user already sees them while signed in. The cookie value never leaves the user's device and is never sent to the developer or any third party. No other cookies are read.
-
-**JA:** `x.com` / `twitter.com` から **`ct0` CSRF cookie のみ** を読むために必要です。これはユーザー自身の X セッションの GraphQL エンドポイント（`TweetDetail`）に対する認証付きリクエストを組み立てるために必要で、ユーザーがサインイン中に既に閲覧している投稿とそのスレッド文脈を完全な形で取得するために使います。cookie の値はユーザーの端末から外に出ることはなく、開発者や第三者に送信されることもありません。その他の cookie は読みません。
-
-### `alarms`
-
-**EN:** Required so that the MV3 background service worker can wake up on schedule to retry failed saves and process the thread-expansion queue. Without `alarms`, the service worker would be evicted between actions and queued work could stall.
-
-**JA:** Manifest V3 の background service worker をスケジュールで起こし、失敗した保存のリトライやスレッド展開キューの処理を進めるために必要です。`alarms` がないと service worker がアクション間で停止し、キューが進まなくなります。
-
 ### `webRequest`
 
 **EN:** Observation only, added in v1.1.0. The extension registers non-blocking `webRequest.onBeforeRequest` / `onCompleted` / `onErrorOccurred` listeners scoped to `https://x.com/i/api/graphql/*` and `https://twitter.com/i/api/graphql/*`, so it can notice when the user themselves likes or bookmarks a post and honour the user's "save on like" / "save on bookmark" settings. X issues some of those actions from its own service worker (the photo lightbox flow), where the extension's in-page interceptor cannot observe them; without `webRequest` those settings silently do nothing in that flow. The listeners never cancel, redirect, or modify a request — `webRequestBlocking` is not requested — and the only value read out of a request body is the post ID. Nothing observed is transmitted off the user's device.
@@ -168,9 +156,9 @@ CWS は permission ごとに正当化を入力する欄がある。1 つずつ�
 
 ### `host_permissions`: `https://x.com/*`, `https://twitter.com/*`
 
-**EN:** Required to attach the save UI to the X interface (content script injection) and to fetch the user's own session-authenticated post and thread data via the same endpoints the user's browser already uses while signed in.
+**EN:** Required to attach the save UI to the X interface (content script injection).
 
-**JA:** X の画面に保存 UI を差し込む（content script の注入）ことと、ユーザーがサインインしている同じセッションを使って、ブラウザが既にアクセスしているのと同じエンドポイントから投稿・スレッドのデータを取得するために必要です。
+**JA:** X の画面に保存 UI を差し込む（content script の注入）ために必要です。
 
 ### `host_permissions`: `https://pbs.twimg.com/*`, `https://video.twimg.com/*`
 

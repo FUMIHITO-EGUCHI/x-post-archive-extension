@@ -27,7 +27,6 @@ import {
   readBlobFromOpfs,
   writeBlobToOpfs
 } from "../media-storage/opfs-media-storage";
-import { clearTweetDetailTemplateSessionAuth } from "../x/template-session-auth-store";
 import { canonicalizeTwitterImageUrl } from "../x/twitter-image-url";
 import {
   ARCHIVE_IMPORT_LIMITS,
@@ -659,7 +658,7 @@ export async function clearArchiveData(): Promise<void> {
 
 export async function resetExtensionState(): Promise<void> {
   await clearMediaRootFromOpfs();
-  await clearTweetDetailTemplateSessionAuth();
+  await browser.storage.session?.remove("x-post-archive:tweet-detail-template-auth");
   await archiveDb.logs.clear();
 
   await archiveDb.transaction(

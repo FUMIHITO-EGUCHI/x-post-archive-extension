@@ -30,11 +30,8 @@ import type {
   RuntimeResponse,
   SavePostResponse,
   SavePostsBatchResponse,
-  SaveThreadResponse,
-  SetTweetDetailTemplateResponse
+  SaveThreadResponse
 } from "../../types/runtime";
-import type { TweetDetailTemplateRecord } from "../../types/thread";
-import type { TweetDetailTemplateSessionAuthDetail } from "../x/tweet-detail-template-events";
 import type { RefetchQueuePriority } from "../../types/refetch";
 import type { ListPostsPageInput, PostFilterInput } from "../../types/viewer";
 import { ARCHIVE_DB_NAME } from "../../db/constants";
@@ -88,40 +85,6 @@ export async function requestSaveThread(
   return response;
 }
 
-export async function requestSetTweetDetailTemplate(
-  template: Omit<TweetDetailTemplateRecord, "id">,
-  sessionAuth: TweetDetailTemplateSessionAuthDetail
-): Promise<SetTweetDetailTemplateResponse> {
-  const response = await sendMessage({
-    type: "tweet-detail-template/set",
-    template,
-    sessionAuth
-  }, DEFAULT_RUNTIME_TIMEOUT_MS);
-
-  if (response.type !== "tweet-detail-template/set-result") {
-    throw new Error("Unexpected runtime response for TweetDetail template save request.");
-  }
-
-  return response;
-}
-
-export async function requestThreadExpandAuthStaleCheck(): Promise<{
-  hasAuthStaleItems: boolean;
-  count: number;
-}> {
-  const response = await sendMessage({
-    type: "thread-expand/auth-stale-check"
-  }, DEFAULT_RUNTIME_TIMEOUT_MS);
-
-  if (response.type !== "thread-expand/auth-stale-check-result") {
-    throw new Error("Unexpected runtime response for thread expand auth stale check.");
-  }
-
-  return {
-    hasAuthStaleItems: response.hasAuthStaleItems,
-    count: response.count
-  };
-}
 export async function requestHasPost(xPostId: string): Promise<boolean> {
   const response = await sendMessage({
     type: "posts/has",

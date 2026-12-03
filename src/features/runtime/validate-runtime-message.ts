@@ -67,9 +67,6 @@ export function validateRuntimeMessage(message: RuntimeMessage): {
     case "refetch.enqueue":
       return validateRefetchEnqueue(message.xPostIds);
 
-    case "tweet-detail-template/set":
-      return validateTweetDetailTemplate(message.template.url, message.sessionAuth);
-
     case "debug/log":
       if (typeof message.traceId === "string" && message.traceId.length > MAX_TRACE_ID_LENGTH) {
         return reject("debug.traceId exceeds maximum length.");
@@ -86,7 +83,6 @@ export function validateRuntimeMessage(message: RuntimeMessage): {
     case "refetch.clear":
     case "archive/reset":
     case "logs/clear":
-    case "thread-expand/auth-stale-check":
     case "runtime/ping":
     case "viewer/open":
       return { ok: true };
@@ -202,41 +198,6 @@ function validateRefetchEnqueue(xPostIds: unknown):
     if (!isValidXPostId(id)) {
       return reject("xPostIds contains an invalid xPostId.");
     }
-  }
-
-  return { ok: true };
-}
-
-function validateTweetDetailTemplate(
-  url: unknown,
-  sessionAuth: unknown
-): { ok: true } | { ok: false; reason: string } {
-  if (typeof url !== "string") {
-    return reject("template.url must be a string.");
-  }
-
-  let parsed: URL;
-
-  try {
-    parsed = new URL(url);
-  } catch {
-    return reject("template.url is not a valid URL.");
-  }
-
-  if (parsed.protocol !== "https:") {
-    return reject("template.url must use https.");
-  }
-
-  // X は 2023 年に x.com へリブランドしたが、twitter.com も依然有効な canonical の
-  // 1 つで X の web client / API 配信に使われる。manifest の host_permissions も両ドメインを
-  // 含むため、ここでも互換性のため twitter.com を許可している。新規ホスト追加は
-  // manifest と必ず同期させる。
-  if (parsed.hostname !== "x.com" && parsed.hostname !== "twitter.com") {
-    return reject("template.url host is not allowed.");
-  }
-
-  if (sessionAuth === null || typeof sessionAuth !== "object" || Array.isArray(sessionAuth)) {
-    return reject("sessionAuth must be an object.");
   }
 
   return { ok: true };

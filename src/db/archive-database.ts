@@ -8,7 +8,6 @@ import type {
 } from "../types/archive";
 import type { LogRecord } from "../types/logger";
 import type { RefetchQueueRecord } from "../types/refetch";
-import type { ThreadExpandQueueRecord, TweetDetailTemplateRecord } from "../types/thread";
 import { resolveKnownBuiltInTagKey } from "../features/settings/archive-language";
 import { ARCHIVE_DB_NAME } from "./constants";
 
@@ -21,8 +20,6 @@ export class ArchiveDatabase extends Dexie {
   post_tags!: Table<PostTagRecord, string>;
   logs!: Table<LogRecord, string>;
   refetch_queue!: Table<RefetchQueueRecord, string>;
-  thread_expand_queue!: Table<ThreadExpandQueueRecord, number>;
-  tweet_detail_template!: Table<TweetDetailTemplateRecord, string>;
 
   constructor() {
     super(ARCHIVE_DB_NAME);
@@ -305,6 +302,9 @@ export class ArchiveDatabase extends Dexie {
             post.thread_root_id = threadRootId ?? post.x_post_id;
           });
       });
+
+    // v20: remove automatic thread expansion storage (#152).
+    this.version(20).stores({ thread_expand_queue: null, tweet_detail_template: null });
   }
 }
 

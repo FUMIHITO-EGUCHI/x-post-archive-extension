@@ -1,7 +1,6 @@
 import { installGraphqlVideoResponseObserver } from "../features/x/install-graphql-video-response-observer";
 import { installQuotedPostContainerAnnotator } from "../features/x/annotate-quoted-post-containers";
 import { installLikeBookmarkInterceptor } from "../features/x/intercept-like-bookmark-actions";
-import { installTweetDetailTemplateCapture } from "../features/x/install-tweet-detail-template-capture";
 import { installMainWorldHandshakeListener } from "../features/x/world-handshake";
 
 export default defineContentScript({
@@ -11,7 +10,6 @@ export default defineContentScript({
   main() {
     installMainWorldHandshakeListener();
     installGraphqlVideoResponseObserver();
-    installTweetDetailTemplateCapture();
     installLikeBookmarkInterceptor();
     installQuotedPostContainerAnnotator();
   }

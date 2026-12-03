@@ -28,12 +28,6 @@ import {
   resumeRefetchProcessing
 } from "../refetch/refetch-coordinator";
 import { clearLogRecords } from "../../db/repositories/logs-repository";
-import {
-  countThreadExpandAuthStaleRecords,
-  resetThreadExpandAuthStaleRecords,
-  getTweetDetailTemplate,
-  setTweetDetailTemplate
-} from "../../db/repositories/thread-repository";
 import type {
   AddPostTagByNameResponse,
   BulkAssignTagApplyBatchResponse,
@@ -64,9 +58,7 @@ import type {
   RuntimeResponse,
   SavePostResponse,
   SavePostsBatchResponse,
-  SaveThreadResponse,
-  SetTweetDetailTemplateResponse,
-  ThreadExpandAuthStaleCheckResponse
+  SaveThreadResponse
 } from "../../types/runtime";
 import { createLogger, createRequestId } from "../logging/logger";
 import {
@@ -75,8 +67,6 @@ import {
   type RuntimeMessageSender
 } from "./sender-validation";
 import { validateRuntimeMessage } from "./validate-runtime-message";
-import { stripSensitiveTemplateHeaders } from "../x/sensitive-headers";
-import { setTweetDetailTemplateSessionAuth } from "../x/template-session-auth-store";
 
 const logger = createLogger("runtime");
 
@@ -645,45 +635,6 @@ export async function handleRuntimeMessage(
       return undefined;
     }
 
-    case "tweet-detail-template/set": {
-      const sanitizedTemplate = {
-        ...message.template,
-        headers: stripSensitiveTemplateHeaders(message.template.headers)
-      };
-      const template = await setTweetDetailTemplate(sanitizedTemplate);
-      await setTweetDetailTemplateSessionAuth(message.sessionAuth);
-      const resetCount = await resetThreadExpandAuthStaleRecords();
-
-      logger.info("tweet_detail_template.set.completed", {
-        requestId,
-        context: {
-          type: message.type,
-          method: template.method,
-          capturedAt: template.captured_at,
-          resetAuthStaleCount: resetCount,
-          hasSessionAuthorization:
-            typeof message.sessionAuth.authorization === "string" &&
-            message.sessionAuth.authorization !== ""
-        }
-      });
-
-      const response: SetTweetDetailTemplateResponse = {
-        type: "tweet-detail-template/set-result",
-        ok: true,
-        capturedAt: template.captured_at
-      };
-      return response;
-    }
-
-    case "thread-expand/auth-stale-check": {
-      const count = await countThreadExpandAuthStaleRecords();
-      const response: ThreadExpandAuthStaleCheckResponse = {
-        type: "thread-expand/auth-stale-check-result",
-        hasAuthStaleItems: count > 0,
-        count
-      };
-      return response;
-    }
   }
 }
 
@@ -721,8 +672,6 @@ function isRuntimeMessage(value: unknown): value is RuntimeMessage {
     candidate.type === "archive/reset" ||
     candidate.type === "logs/clear" ||
     candidate.type === "debug/log" ||
-    candidate.type === "tweet-detail-template/set" ||
-    candidate.type === "thread-expand/auth-stale-check" ||
     candidate.type === "runtime/ping"
   );
 }
