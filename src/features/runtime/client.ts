@@ -45,6 +45,11 @@ const SAVE_BATCH_RUNTIME_TIMEOUT_MS = 300000;
 const RESET_RUNTIME_TIMEOUT_MS = 60000;
 const PING_RUNTIME_TIMEOUT_MS = 3000;
 
+export async function requestOpenViewer(): Promise<void> {
+  const response = await sendMessage({ type: "viewer/open" }, DEFAULT_RUNTIME_TIMEOUT_MS);
+  if (response.type !== "viewer/open-result") throw new Error("Failed to open viewer.");
+}
+
 export async function requestSavePost(
   post: SavePostInput,
   options: {

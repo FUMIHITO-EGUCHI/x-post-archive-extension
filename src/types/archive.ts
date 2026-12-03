@@ -135,5 +135,6 @@ export type ArchivePostRecord = PostRecord & {
   media: MediaRecord[];
   tags: ArchiveTagRecord[];
   thread_post_count?: number;
+  thread_matched_post_ids?: string[];
   quoted_post?: ArchivePostRecord;
 };

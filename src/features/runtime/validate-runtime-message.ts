@@ -88,6 +88,7 @@ export function validateRuntimeMessage(message: RuntimeMessage): {
     case "logs/clear":
     case "thread-expand/auth-stale-check":
     case "runtime/ping":
+    case "viewer/open":
       return { ok: true };
   }
 }

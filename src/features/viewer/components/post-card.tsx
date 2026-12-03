@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import type { ReactNode } from "react";
 import type {
   ArchivePostRecord,
   ArchiveTagRecord,
@@ -16,6 +17,9 @@ import { TagPickerOverlay } from "./tag-picker-overlay";
 const logger = createLogger("viewer");
 
 export type PostCardProps = {
+  afterMetrics?: ReactNode;
+  headerBadge?: ReactNode;
+  className?: string | undefined;
   post: ArchivePostRecord;
   language: ArchiveLanguage;
   deletingId: string | null;
@@ -36,6 +40,9 @@ export type PostCardProps = {
 };
 
 export function PostCard({
+  afterMetrics,
+  headerBadge,
+  className,
   post,
   language,
   deletingId,
@@ -75,12 +82,13 @@ export function PostCard({
   }
 
   return (
-    <article className="post-card" data-post-id={post.x_post_id}>
+    <article className={`post-card${className ? ` ${className}` : ""}`} data-post-id={post.x_post_id}>
       <div className="post-card-header">
         <div>
           <p className="post-username">
             <span>{post.display_name}</span>
             <span className="post-handle">@{post.x_username}</span>
+            {headerBadge}
             <span
               className="post-date"
               title={`${language === "ja" ? "投稿日時" : "Posted"}: ${new Date(post.posted_at).toLocaleString(language)}`}
@@ -202,6 +210,7 @@ export function PostCard({
       )}
 
       <PostMetrics post={post} language={language} showSavedDate />
+      {afterMetrics}
 
       <div className="post-tag-section">
         <div className="post-tag-toolbar">

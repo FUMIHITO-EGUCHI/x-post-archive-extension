@@ -4,7 +4,6 @@ import {
   requestHasPost,
   requestNotifyRefetchComplete,
   requestSavePost,
-  requestSaveThread,
   requestSetTweetDetailTemplate
 } from "../runtime/client";
 import type {
@@ -48,14 +47,7 @@ import {
   type AutoArchiveMissEventDetail,
   type LikeBookmarkActionEventDetail
 } from "./intercept-like-bookmark-actions";
-import { detectThreadPage } from "./detect-thread-page";
-import { extractThreadPosts } from "./extract-thread-posts";
-import {
-  getSaveThreadButton,
-  injectSaveThreadButton,
-  removeSaveThreadButton,
-  setSaveThreadButtonState
-} from "./inject-save-thread-button";
+import { createThreadReplyPicker } from "./thread-reply-picker";
 import {
   TWEET_DETAIL_TEMPLATE_CAPTURED_EVENT,
   isValidTweetDetailUrl,
@@ -95,10 +87,11 @@ let tweetDetailTemplateListenerInstalled = false;
 const pendingAutoArchiveRetryTimers = new Map<string, number>();
 const autoArchiveTriggeredAtByKey = new Map<string, number>();
 let observedActionListenerInstalled = false;
-let latestThreadPosts: ReturnType<typeof extractThreadPosts> = [];
+let replyPicker: ReturnType<typeof createThreadReplyPicker> | null = null;
 
 export function bootstrapXContentScript(ctx: ContentScriptContext): void {
   isContentScriptActive = true;
+  replyPicker ??= createThreadReplyPicker(extractReadyPostFromVisibleArticle);
   sendIsolatedHandshakeOnce();
   installAutoArchiveActionListener();
   installObservedActionListener();
@@ -119,7 +112,8 @@ export function bootstrapXContentScript(ctx: ContentScriptContext): void {
     removeTweetDetailTemplateListener();
     removeBookmarksImportControls();
     removeLikesImportControls();
-    removeSaveThreadButton();
+    replyPicker?.remove();
+    replyPicker = null;
   });
   ensureGraphqlVideoCandidateListener();
   ensureGraphqlImageCandidateListener();
@@ -396,7 +390,13 @@ function observeDomChanges(ctx: ContentScriptContext): void {
     return;
   }
 
-  bodyObserver = new MutationObserver(() => {
+  bodyObserver = new MutationObserver((mutations) => {
+    if (mutations.every((mutation) => {
+      const target = mutation.target instanceof Element ? mutation.target : mutation.target.parentElement;
+      if (target?.closest("[data-xpa-picker], [data-xpa-picker-mark]")) return true;
+      const nodes = [...mutation.addedNodes, ...mutation.removedNodes];
+      return nodes.length > 0 && nodes.every((node) => node instanceof Element && node.matches("[data-xpa-picker], [data-xpa-picker-mark]"));
+    })) return;
     if (!isContentScriptActive || scheduled) {
       return;
     }
@@ -420,7 +420,7 @@ function observeDomChanges(ctx: ContentScriptContext): void {
 
 function scanTweetArticles(): void {
   syncLikesImportControls();
-  syncSaveThreadButton();
+  replyPicker?.sync();
   const articles = findTweetArticles();
 
   for (const article of articles) {
@@ -438,55 +438,6 @@ function scanTweetArticles(): void {
 
     processedArticlePostIds.set(article, xPostId);
     void attachSaveButton(article);
-  }
-}
-
-function syncSaveThreadButton(): void {
-  const pageContext = detectThreadPage();
-
-  if (pageContext === null || document.body === null) {
-    latestThreadPosts = [];
-    removeSaveThreadButton();
-    return;
-  }
-
-  latestThreadPosts = extractThreadPosts(document, pageContext);
-  const button =
-    getSaveThreadButton() ??
-    injectSaveThreadButton(async () => {
-      await saveVisibleThread();
-    });
-
-  if (latestThreadPosts.length <= 1) {
-    setSaveThreadButtonState(button, "disabled", latestThreadPosts);
-    return;
-  }
-
-  if (!button.disabled || button.dataset.xArchiveState === "disabled") {
-    setSaveThreadButtonState(button, "idle", latestThreadPosts);
-  }
-}
-
-async function saveVisibleThread(): Promise<void> {
-  const pageContext = detectThreadPage();
-
-  if (pageContext === null) {
-    throw new Error("Thread page context not found.");
-  }
-
-  const posts = extractThreadPosts(document, pageContext);
-
-  if (posts.length <= 1) {
-    throw new Error("Visible thread has fewer than two OP posts.");
-  }
-
-  latestThreadPosts = posts;
-  const response = await requestSaveThread(posts, {
-    traceId: `thread:manual:${posts[0]?.x_post_id ?? "unknown"}`
-  });
-
-  if (response.failed > 0) {
-    throw new Error("Thread save failed.");
   }
 }
 

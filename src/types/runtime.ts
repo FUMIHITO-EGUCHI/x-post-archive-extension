@@ -192,6 +192,7 @@ export type LikeBookmarkActionObservedMessage = {
 };
 
 export type RuntimeMessage =
+  | { type: "viewer/open" }
   | SavePostMessage
   | SavePostsBatchMessage
   | SaveThreadMessage
@@ -407,6 +408,7 @@ export type RuntimePingResponse = {
 };
 
 export type RuntimeResponse =
+  | { type: "viewer/open-result" }
   | SavePostResponse
   | SavePostsBatchResponse
   | SaveThreadResponse

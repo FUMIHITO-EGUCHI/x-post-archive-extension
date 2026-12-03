@@ -18,7 +18,6 @@ import {
   saveArchivePost,
   saveThread
 } from "../archive/archive-service";
-import { resumeThreadExpandProcessing } from "../archive/thread-expand-worker";
 import { resetExtensionState } from "../archive/archive-maintenance-service";
 import {
   cancelRefetch,
@@ -169,6 +168,10 @@ export async function handleRuntimeMessage(
   });
 
   switch (message.type) {
+    case "viewer/open": {
+      await chrome.tabs.create({ url: chrome.runtime.getURL("/viewer.html") });
+      return { type: "viewer/open-result" };
+    }
     case "posts/save": {
       const result = await saveArchivePost(
         message.post,
@@ -198,7 +201,6 @@ export async function handleRuntimeMessage(
               status: result.status,
               post: result.post
             };
-      void resumeThreadExpandProcessing();
       return response;
     }
 
@@ -242,7 +244,6 @@ export async function handleRuntimeMessage(
         duplicates,
         failed
       };
-      void resumeThreadExpandProcessing();
       return response;
     }
 
@@ -272,7 +273,6 @@ export async function handleRuntimeMessage(
         failed: result.failed,
         threadRootId: result.threadRootId
       };
-      void resumeThreadExpandProcessing();
       return response;
     }
 
@@ -672,9 +672,6 @@ export async function handleRuntimeMessage(
         ok: true,
         capturedAt: template.captured_at
       };
-      if (resetCount > 0) {
-        void resumeThreadExpandProcessing();
-      }
       return response;
     }
 
@@ -697,6 +694,7 @@ function isRuntimeMessage(value: unknown): value is RuntimeMessage {
 
   const candidate = value as Partial<RuntimeMessage>;
   return (
+    candidate.type === "viewer/open" ||
     candidate.type === "posts/save" ||
     candidate.type === "posts/save-batch" ||
     candidate.type === "posts/save-thread" ||

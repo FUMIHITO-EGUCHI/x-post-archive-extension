@@ -1447,32 +1447,6 @@ body {
   color: #8a5a00;
 }
 
-.template-stale-notice {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 16px;
-}
-
-.template-stale-notice-body {
-  display: grid;
-  gap: 4px;
-}
-
-.template-stale-notice-title,
-.template-stale-notice-text {
-  margin: 0;
-}
-
-.template-stale-notice-title {
-  font-weight: 700;
-}
-
-.template-stale-notice-dismiss {
-  flex-shrink: 0;
-}
-
 .viewer-settings-action-row {
   display: flex;
   flex-wrap: wrap;
@@ -1616,7 +1590,6 @@ body {
 .thread-card-controls {
   display: flex;
   justify-content: flex-start;
-  padding-left: 12px;
 }
 
 .thread-card-toggle {
@@ -3173,7 +3146,6 @@ body {
 }
 .post-icon-button svg, .viewer-sticky-toolbar button svg, .post-metric svg,
 .post-saved-date svg, .post-thread-badge svg, .bulk-tag-title svg,
-.template-stale-notice-title svg,
 .tag-picker-option-check svg { width: 18px; height: 18px; flex: none; }
 .post-icon-button:hover,
 .post-icon-button:focus-visible { background: var(--color-bg-hover); color: var(--color-accent); }
@@ -3323,4 +3295,30 @@ body {
 
 .quoted-post-card .post-metrics {
   margin: 0;
+}
+
+.thread-card-expanded-list .thread-card-reply-other {
+  width: calc(100% - 24px);
+  margin-left: 24px;
+  background: #f7f8fa;
+}
+
+.thread-card-expanded-list .thread-card-reply-match {
+  border: 2px solid #1d4ed8;
+  background: #eef3ff;
+}
+
+.thread-reply-badge {
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #eef2f7;
+  color: #526479;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.thread-reply-badge-match {
+  background: #1d4ed8;
+  color: #ffffff;
 }
