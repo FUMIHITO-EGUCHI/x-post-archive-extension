@@ -1,5 +1,4 @@
 import { archiveDb } from "../archive-database";
-import Dexie from "dexie";
 import type { PostRecord } from "../../types/archive";
 import type {
   KeysetPostSortField,
@@ -153,19 +152,6 @@ export async function mapThreadRootIdsByPostId(): Promise<Map<string, string>> {
 
 export async function listPostUsernames(): Promise<string[]> {
   return (await archiveDb.posts.orderBy("x_username").uniqueKeys()).map(String);
-}
-
-export async function countPostsByUsername(username: string): Promise<number> {
-  return archiveDb.posts.where("x_username").equals(username).count();
-}
-
-export async function getLatestPostByUsername(
-  username: string
-): Promise<PostRecord | undefined> {
-  return archiveDb.posts
-    .where("[x_username+saved_at]")
-    .between([username, Dexie.minKey], [username, Dexie.maxKey])
-    .last();
 }
 
 export async function listPostIdsByUsername(username: string): Promise<string[]> {
