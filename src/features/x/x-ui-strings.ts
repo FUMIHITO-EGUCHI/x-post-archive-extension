@@ -8,12 +8,12 @@ const strings = {
       saved: "保存済み",
       error: "保存に失敗。押すと再試行",
     },
-    thread: {
-      idle: (count: number) => `連投を保存（${count}件）`,
-      saving: () => "連投を保存中",
-      saved: () => "連投を保存済み",
-      error: () => "連投保存を再試行",
-      disabled: () => "連投ではありません",
+    picker: {
+      choose: "リプライを選んで保存", focal: "保存対象", select: "選択", selected: "選択中", saved: "保存済み",
+      title: "この投稿と、選んだリプライを保存します", count: (n: number) => `リプライ ${n} 件を選択中`,
+      cancel: "キャンセル", save: "保存", saving: (n: number) => `${n} 件を保存しています…`,
+      success: (n: number) => `${n} 件を保存しました`, close: "閉じる", viewer: "ビューアで開く",
+      failure: "保存に失敗しました", back: "選択に戻る", retry: "再試行"
     },
     status: {
       idle: "待機中",
@@ -53,12 +53,12 @@ const strings = {
       saved: "Saved",
       error: "Save failed. Press to retry",
     },
-    thread: {
-      idle: (count: number) => `Save thread (${count})`,
-      saving: () => "Saving thread",
-      saved: () => "Thread saved",
-      error: () => "Retry saving thread",
-      disabled: () => "Not a thread",
+    picker: {
+      choose: "Choose replies to save", focal: "Will be saved", select: "Select", selected: "Selected", saved: "Saved",
+      title: "Saves this post and the replies you select", count: (n: number) => `${n} replies selected`,
+      cancel: "Cancel", save: "Save", saving: (n: number) => `Saving ${n} posts…`,
+      success: (n: number) => `Saved ${n} posts`, close: "Close", viewer: "Open viewer",
+      failure: "Save failed", back: "Back to selection", retry: "Retry"
     },
     status: {
       idle: "Idle",
@@ -100,6 +100,7 @@ export function xUiStrings() {
 }
 export function onXUiLanguageChange(listener: () => void) {
   listeners.add(listener);
+  return () => listeners.delete(listener);
 }
 
 function updateLanguage(next: ArchiveLanguage) {

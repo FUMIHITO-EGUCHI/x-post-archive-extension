@@ -10,8 +10,6 @@ import type {
   RefetchQueuePriority,
   RefetchStatusRecord
 } from "./refetch";
-import type { TweetDetailTemplateRecord } from "./thread";
-import type { TweetDetailTemplateSessionAuthDetail } from "../features/x/tweet-detail-template-events";
 import type {
   ArchiveSummaryRecord,
   ArchiveTagRedirectSummaryRecord,
@@ -165,16 +163,6 @@ export type DebugLogMessage = {
   traceId?: string;
 };
 
-export type SetTweetDetailTemplateMessage = {
-  type: "tweet-detail-template/set";
-  template: Omit<TweetDetailTemplateRecord, "id">;
-  sessionAuth: TweetDetailTemplateSessionAuthDetail;
-};
-
-export type ThreadExpandAuthStaleCheckMessage = {
-  type: "thread-expand/auth-stale-check";
-};
-
 // Why: liveness probe (#117). Carries no payload so the background can answer before any
 // other work; a response proves the SW event loop is alive even when long requests time out.
 export type RuntimePingMessage = {
@@ -192,6 +180,7 @@ export type LikeBookmarkActionObservedMessage = {
 };
 
 export type RuntimeMessage =
+  | { type: "viewer/open" }
   | SavePostMessage
   | SavePostsBatchMessage
   | SaveThreadMessage
@@ -218,8 +207,6 @@ export type RuntimeMessage =
   | ResetArchiveMessage
   | ClearLogsMessage
   | DebugLogMessage
-  | SetTweetDetailTemplateMessage
-  | ThreadExpandAuthStaleCheckMessage
   | RuntimePingMessage;
 
 export type SavePostResponse = {
@@ -390,23 +377,12 @@ export type RuntimeErrorResponse = {
   message: string;
 };
 
-export type SetTweetDetailTemplateResponse = {
-  type: "tweet-detail-template/set-result";
-  ok: true;
-  capturedAt: number;
-};
-
-export type ThreadExpandAuthStaleCheckResponse = {
-  type: "thread-expand/auth-stale-check-result";
-  hasAuthStaleItems: boolean;
-  count: number;
-};
-
 export type RuntimePingResponse = {
   type: "runtime/ping-result";
 };
 
 export type RuntimeResponse =
+  | { type: "viewer/open-result" }
   | SavePostResponse
   | SavePostsBatchResponse
   | SaveThreadResponse
@@ -432,7 +408,5 @@ export type RuntimeResponse =
   | RefetchCompleteResponse
   | ResetArchiveResponse
   | ClearLogsResponse
-  | SetTweetDetailTemplateResponse
-  | ThreadExpandAuthStaleCheckResponse
   | RuntimePingResponse
   | RuntimeErrorResponse;

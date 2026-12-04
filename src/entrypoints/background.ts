@@ -3,11 +3,6 @@ import {
   handleRuntimeMessage
 } from "../features/runtime/handle-runtime-message";
 import { resumePendingMediaPersistence } from "../features/archive/archive-service";
-import { getChromeAlarmsApi } from "../features/archive/chrome-alarms";
-import {
-  isThreadExpandResumeAlarm,
-  resumeThreadExpandProcessing
-} from "../features/archive/thread-expand-worker";
 import { resumeRefetchProcessing } from "../features/refetch/refetch-coordinator";
 import { installLikeBookmarkActionObserver } from "../features/x/observe-like-bookmark-actions";
 import { createLogger } from "../features/logging/logger";
@@ -23,28 +18,13 @@ export default defineBackground({
       });
       void resumePendingMediaPersistence();
       void resumeRefetchProcessing();
-      void resumeThreadExpandProcessing();
+      void browser.storage.session?.remove("x-post-archive:tweet-detail-template-auth").catch(() => {});
     });
 
     chrome.runtime.onStartup?.addListener?.(() => {
       logger.info("extension.startup");
       void resumePendingMediaPersistence();
       void resumeRefetchProcessing();
-      void resumeThreadExpandProcessing();
-    });
-
-    getChromeAlarmsApi()?.onAlarm.addListener((alarm) => {
-      if (!isThreadExpandResumeAlarm(alarm)) {
-        return;
-      }
-
-      logger.debug("thread_expand.alarm.fired", {
-        context: {
-          alarmName: alarm.name
-        }
-      });
-
-      void resumeThreadExpandProcessing();
     });
 
     chrome.action.onClicked.addListener(() => {

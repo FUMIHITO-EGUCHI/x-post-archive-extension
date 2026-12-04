@@ -6,7 +6,7 @@ afterEach(() => {
   vi.resetModules();
 });
 
-it("updates save and thread controls when the archive language changes", async () => {
+it("updates save controls when the archive language changes", async () => {
   let changed: ((changes: Record<string, { newValue: string }>, area: string) => void) | undefined;
   vi.stubGlobal("browser", {
     i18n: { getUILanguage: () => "en" },
@@ -16,14 +16,12 @@ it("updates save and thread controls when the archive language changes", async (
     }
   });
   const { injectSaveButton, setButtonState } = await import("./inject-save-button");
-  const { injectSaveThreadButton, setSaveThreadButtonState } = await import("./inject-save-thread-button");
   const article = document.createElement("article");
   const group = document.createElement("div");
   group.setAttribute("role", "group");
   article.append(group);
   document.body.append(article);
   const button = injectSaveButton(article, async () => {});
-  const thread = injectSaveThreadButton(async () => {});
   await Promise.resolve();
   expect(button.parentElement).toBe(group);
   expect(button.getAttribute("aria-label")).toBe("Save to archive");
@@ -31,22 +29,15 @@ it("updates save and thread controls when the archive language changes", async (
   setButtonState(button, "error");
   expect(button.disabled).toBe(false);
   expect(button.dataset.xArchiveState).toBe("error");
-  setSaveThreadButtonState(thread, "disabled");
-  expect(thread.hidden).toBe(true);
   changed?.({ "archive.language": { newValue: "ja" } }, "local");
   expect(button.title).toBe("保存に失敗。押すと再試行");
-  expect(thread.title).toBe("連投ではありません");
-  expect(thread.hidden).toBe(true);
   setButtonState(button, "saving");
   expect(button.getAttribute("aria-label")).toBe("保存中");
   expect(button.disabled).toBe(true);
   button.dataset.xArchiveState = "invalid";
-  thread.dataset.xArchiveState = "invalid";
   changed?.({ "archive.language": { newValue: "en" } }, "local");
   expect(button.dataset.xArchiveState).toBe("idle");
   expect(button.title).toBe("Save to archive");
-  expect(thread.dataset.xArchiveState).toBe("disabled");
-  expect(thread.hidden).toBe(true);
 });
 
 it("updates the open import overlay without resetting its state", async () => {

@@ -3,9 +3,7 @@ import {
   requestDebugLog,
   requestHasPost,
   requestNotifyRefetchComplete,
-  requestSavePost,
-  requestSaveThread,
-  requestSetTweetDetailTemplate
+  requestSavePost
 } from "../runtime/client";
 import type {
   RefetchCheckMessage,
@@ -48,24 +46,8 @@ import {
   type AutoArchiveMissEventDetail,
   type LikeBookmarkActionEventDetail
 } from "./intercept-like-bookmark-actions";
-import { detectThreadPage } from "./detect-thread-page";
-import { extractThreadPosts } from "./extract-thread-posts";
-import {
-  getSaveThreadButton,
-  injectSaveThreadButton,
-  removeSaveThreadButton,
-  setSaveThreadButtonState
-} from "./inject-save-thread-button";
-import {
-  TWEET_DETAIL_TEMPLATE_CAPTURED_EVENT,
-  isValidTweetDetailUrl,
-  type TweetDetailTemplateCapturedEventDetail,
-  type TweetDetailTemplateSessionAuthDetail
-} from "./tweet-detail-template-events";
-import {
-  sendIsolatedHandshakeOnce,
-  verifyMainWorldEventToken
-} from "./world-handshake";
+import { createThreadReplyPicker } from "./thread-reply-picker";
+import { sendIsolatedHandshakeOnce } from "./world-handshake";
 
 const SAVE_BUTTON_SELECTOR = "[data-xpa-save-button]";
 const AUTO_ARCHIVE_ERROR_DISPLAY_MS = 3000;
@@ -91,19 +73,18 @@ let pendingDomReadyListener: (() => void) | null = null;
 let isContentScriptActive = true;
 let autoArchiveActionListenerInstalled = false;
 let refetchMessageListenerInstalled = false;
-let tweetDetailTemplateListenerInstalled = false;
 const pendingAutoArchiveRetryTimers = new Map<string, number>();
 const autoArchiveTriggeredAtByKey = new Map<string, number>();
 let observedActionListenerInstalled = false;
-let latestThreadPosts: ReturnType<typeof extractThreadPosts> = [];
+let replyPicker: ReturnType<typeof createThreadReplyPicker> | null = null;
 
 export function bootstrapXContentScript(ctx: ContentScriptContext): void {
   isContentScriptActive = true;
+  replyPicker ??= createThreadReplyPicker(extractReadyPostFromVisibleArticle);
   sendIsolatedHandshakeOnce();
   installAutoArchiveActionListener();
   installObservedActionListener();
   installRefetchMessageListener();
-  installTweetDetailTemplateListener();
   ctx.onInvalidated(() => {
     isContentScriptActive = false;
     initialized = false;
@@ -116,155 +97,15 @@ export function bootstrapXContentScript(ctx: ContentScriptContext): void {
     removeAutoArchiveActionListener();
     removeObservedActionListener();
     removeRefetchMessageListener();
-    removeTweetDetailTemplateListener();
     removeBookmarksImportControls();
     removeLikesImportControls();
-    removeSaveThreadButton();
+    replyPicker?.remove();
+    replyPicker = null;
   });
   ensureGraphqlVideoCandidateListener();
   ensureGraphqlImageCandidateListener();
   ensureGraphqlEngagementListener();
   startWhenBodyReady(ctx);
-}
-
-function installTweetDetailTemplateListener(): void {
-  if (tweetDetailTemplateListenerInstalled) {
-    return;
-  }
-
-  document.addEventListener(
-    TWEET_DETAIL_TEMPLATE_CAPTURED_EVENT,
-    handleTweetDetailTemplateCaptured as EventListener
-  );
-  tweetDetailTemplateListenerInstalled = true;
-}
-
-function removeTweetDetailTemplateListener(): void {
-  if (!tweetDetailTemplateListenerInstalled) {
-    return;
-  }
-
-  document.removeEventListener(
-    TWEET_DETAIL_TEMPLATE_CAPTURED_EVENT,
-    handleTweetDetailTemplateCaptured as EventListener
-  );
-  tweetDetailTemplateListenerInstalled = false;
-}
-
-function handleTweetDetailTemplateCaptured(event: Event): void {
-  const detail = (event as CustomEvent<TweetDetailTemplateCapturedEventDetail>).detail;
-
-  if (!isTweetDetailTemplateCapturedEventDetail(detail)) {
-    return;
-  }
-
-  if (!verifyMainWorldEventToken(detail.handshake_token)) {
-    return;
-  }
-
-  const sessionAuth = sanitizeSessionAuthDetail(detail.session_auth);
-  const template = {
-    url: detail.url,
-    method: detail.method,
-    headers: detail.headers,
-    variables: detail.variables,
-    features: detail.features,
-    fieldToggles: detail.fieldToggles,
-    captured_at: detail.captured_at
-  };
-
-  void requestSetTweetDetailTemplate(template, sessionAuth).catch((error) => {
-    if (isExtensionContextInvalidatedError(error)) {
-      return;
-    }
-
-    console.warn("Failed to save TweetDetail template.", error);
-  });
-}
-
-function isTweetDetailTemplateCapturedEventDetail(
-  value: unknown
-): value is TweetDetailTemplateCapturedEventDetail {
-  if (typeof value !== "object" || value === null) {
-    return false;
-  }
-
-  const candidate = value as Partial<TweetDetailTemplateCapturedEventDetail>;
-
-  return (
-    typeof candidate.url === "string" &&
-    isValidTweetDetailUrl(candidate.url) &&
-    (candidate.method === "GET" || candidate.method === "POST") &&
-    isStringRecord(candidate.headers) &&
-    isUnknownRecord(candidate.variables) &&
-    (candidate.features === null || isUnknownRecord(candidate.features)) &&
-    (candidate.fieldToggles === null || isUnknownRecord(candidate.fieldToggles)) &&
-    typeof candidate.captured_at === "number" &&
-    Number.isFinite(candidate.captured_at) &&
-    typeof candidate.handshake_token === "string" &&
-    isSessionAuthDetail(candidate.session_auth)
-  );
-}
-
-function isSessionAuthDetail(
-  value: unknown
-): value is TweetDetailTemplateSessionAuthDetail {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return false;
-  }
-
-  const candidate = value as Record<string, unknown>;
-  const allowedKeys = new Set([
-    "authorization",
-    "x-client-transaction-id",
-    "x-client-uuid"
-  ]);
-
-  for (const [key, fieldValue] of Object.entries(candidate)) {
-    if (!allowedKeys.has(key)) {
-      return false;
-    }
-
-    if (typeof fieldValue !== "string") {
-      return false;
-    }
-  }
-
-  return true;
-}
-
-function sanitizeSessionAuthDetail(
-  value: TweetDetailTemplateSessionAuthDetail
-): TweetDetailTemplateSessionAuthDetail {
-  const result: TweetDetailTemplateSessionAuthDetail = {};
-
-  if (typeof value.authorization === "string" && value.authorization !== "") {
-    result.authorization = value.authorization;
-  }
-
-  if (
-    typeof value["x-client-transaction-id"] === "string" &&
-    value["x-client-transaction-id"] !== ""
-  ) {
-    result["x-client-transaction-id"] = value["x-client-transaction-id"];
-  }
-
-  if (typeof value["x-client-uuid"] === "string" && value["x-client-uuid"] !== "") {
-    result["x-client-uuid"] = value["x-client-uuid"];
-  }
-
-  return result;
-}
-
-function isStringRecord(value: unknown): value is Record<string, string> {
-  return (
-    isUnknownRecord(value) &&
-    Object.values(value).every((recordValue) => typeof recordValue === "string")
-  );
-}
-
-function isUnknownRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function installAutoArchiveActionListener(): void {
@@ -396,7 +237,13 @@ function observeDomChanges(ctx: ContentScriptContext): void {
     return;
   }
 
-  bodyObserver = new MutationObserver(() => {
+  bodyObserver = new MutationObserver((mutations) => {
+    if (mutations.every((mutation) => {
+      const target = mutation.target instanceof Element ? mutation.target : mutation.target.parentElement;
+      if (target?.closest("[data-xpa-picker], [data-xpa-picker-mark]")) return true;
+      const nodes = [...mutation.addedNodes, ...mutation.removedNodes];
+      return nodes.length > 0 && nodes.every((node) => node instanceof Element && node.matches("[data-xpa-picker], [data-xpa-picker-mark]"));
+    })) return;
     if (!isContentScriptActive || scheduled) {
       return;
     }
@@ -420,7 +267,7 @@ function observeDomChanges(ctx: ContentScriptContext): void {
 
 function scanTweetArticles(): void {
   syncLikesImportControls();
-  syncSaveThreadButton();
+  replyPicker?.sync();
   const articles = findTweetArticles();
 
   for (const article of articles) {
@@ -438,55 +285,6 @@ function scanTweetArticles(): void {
 
     processedArticlePostIds.set(article, xPostId);
     void attachSaveButton(article);
-  }
-}
-
-function syncSaveThreadButton(): void {
-  const pageContext = detectThreadPage();
-
-  if (pageContext === null || document.body === null) {
-    latestThreadPosts = [];
-    removeSaveThreadButton();
-    return;
-  }
-
-  latestThreadPosts = extractThreadPosts(document, pageContext);
-  const button =
-    getSaveThreadButton() ??
-    injectSaveThreadButton(async () => {
-      await saveVisibleThread();
-    });
-
-  if (latestThreadPosts.length <= 1) {
-    setSaveThreadButtonState(button, "disabled", latestThreadPosts);
-    return;
-  }
-
-  if (!button.disabled || button.dataset.xArchiveState === "disabled") {
-    setSaveThreadButtonState(button, "idle", latestThreadPosts);
-  }
-}
-
-async function saveVisibleThread(): Promise<void> {
-  const pageContext = detectThreadPage();
-
-  if (pageContext === null) {
-    throw new Error("Thread page context not found.");
-  }
-
-  const posts = extractThreadPosts(document, pageContext);
-
-  if (posts.length <= 1) {
-    throw new Error("Visible thread has fewer than two OP posts.");
-  }
-
-  latestThreadPosts = posts;
-  const response = await requestSaveThread(posts, {
-    traceId: `thread:manual:${posts[0]?.x_post_id ?? "unknown"}`
-  });
-
-  if (response.failed > 0) {
-    throw new Error("Thread save failed.");
   }
 }
 

@@ -11,7 +11,6 @@ import {
   updateMediaAfterWrite,
   updateMediaPreview
 } from "../../db/repositories/media-repository";
-import { enqueueThreadExpand } from "../../db/repositories/thread-repository";
 import {
   addPost,
   countThreadPostsByRoots,
@@ -116,7 +115,6 @@ export async function saveArchivePost(
   input: SavePostInput,
   options?: {
     traceId?: string;
-    enqueueThreadExpand?: boolean;
   }
 ): Promise<{
   status: "saved" | "duplicate";
@@ -126,7 +124,6 @@ export async function saveArchivePost(
   input: SavePostInput,
   options: {
     traceId?: string;
-    enqueueThreadExpand?: boolean;
   } = {}
 ): Promise<{
   status: "saved" | "duplicate";
@@ -185,13 +182,6 @@ export async function saveArchivePost(
     if (duplicateMediaWork.persistRecords.length > 0) {
       enqueueMediaPersistence(duplicateMediaWork.persistRecords, options.traceId);
     }
-
-    await enqueueThreadExpandIfCandidate(input, {
-      traceId: options.traceId,
-      enabled: options.enqueueThreadExpand !== false,
-      normalizedInReplyToPostId,
-      normalizedThreadRootId
-    });
 
     return {
       status: "duplicate",
@@ -255,13 +245,6 @@ export async function saveArchivePost(
     }
   });
 
-  await enqueueThreadExpandIfCandidate(input, {
-    traceId: options.traceId,
-    enabled: options.enqueueThreadExpand !== false,
-    normalizedInReplyToPostId,
-    normalizedThreadRootId
-  });
-
   return {
     status: "saved",
     post
@@ -272,7 +255,6 @@ export async function saveThread(
   posts: SavePostInput[],
   options: {
     traceId?: string;
-    enqueueThreadExpand?: boolean;
   } = {}
 ): Promise<{
   saved: number;
@@ -289,7 +271,8 @@ export async function saveThread(
     };
   }
 
-  const threadRootId = posts.length > 1 ? posts[0]?.x_post_id ?? null : null;
+  const focalId = posts[0]!.x_post_id;
+  const threadRootId = resolveThreadSaveRoot(focalId, await getPost(focalId), posts.length);
   let saved = 0;
   let skipped = 0;
   let failed = 0;
@@ -331,6 +314,11 @@ export async function saveThread(
   };
 }
 
+export function resolveThreadSaveRoot(focalId: string, stored: Pick<PostRecord, "thread_root_id"> | undefined, count: number): string | null {
+  if (count <= 1) return null;
+  return normalizeOptionalPostId(stored?.thread_root_id) ?? focalId;
+}
+
 export async function listArchivePostsPage(
   input: ListPostsPageInput
 ): Promise<{
@@ -344,7 +332,7 @@ export async function listArchivePostsPage(
   const normalizedLimit = normalizePageLimit(input.limit);
   const matchingPostIds = await resolveFilteredPostIds(input);
   const { rootIds, threadPostCountByRootId } = await listViewerRootPostIds();
-  const visiblePostIds = await resolveViewerListPostIds(matchingPostIds, rootIds);
+  const { visiblePostIds, matchedPostIdsByRoot } = await resolveViewerListPostIds(matchingPostIds, rootIds);
   const totalCount = visiblePostIds.size;
 
   if (totalCount === 0) {
@@ -377,7 +365,10 @@ export async function listArchivePostsPage(
         );
 
   return {
-    posts: await hydrateArchivePosts(pageResult.posts, threadPostCountByRootId),
+    posts: (await hydrateArchivePosts(pageResult.posts, threadPostCountByRootId)).map((post) => {
+      const matched = matchedPostIdsByRoot.get(post.x_post_id);
+      return matched === undefined ? post : { ...post, thread_matched_post_ids: matched };
+    }),
     totalCount,
     hasMore: normalizedOffset + pageResult.posts.length < totalCount,
     nextOffset: normalizedOffset + pageResult.posts.length,
@@ -1218,49 +1209,6 @@ function enqueueMediaPersistence(media: MediaRecord[], traceId?: string): void {
   });
 }
 
-async function enqueueThreadExpandIfCandidate(
-  input: SavePostInput,
-  options: {
-    enabled: boolean;
-    normalizedInReplyToPostId: string | null;
-    normalizedThreadRootId: string | null;
-    traceId: string | undefined;
-  }
-): Promise<void> {
-  if (!options.enabled || options.normalizedInReplyToPostId === null) {
-    return;
-  }
-
-  const threadRootIdEstimate = options.normalizedThreadRootId ?? options.normalizedInReplyToPostId;
-
-  try {
-    const record = await enqueueThreadExpand({
-      candidate_post_id: input.x_post_id,
-      thread_root_id: threadRootIdEstimate
-    });
-
-    logger.info("thread_expand.enqueue.completed", {
-      context: {
-        candidatePostId: input.x_post_id,
-        threadRootId: threadRootIdEstimate,
-        queueId: record.id ?? null,
-        status: record.status,
-        traceId: options.traceId ?? null
-      }
-    });
-  } catch (error) {
-    logger.warn("thread_expand.enqueue.failed", {
-      message: "Failed to enqueue thread expansion.",
-      context: {
-        candidatePostId: input.x_post_id,
-        threadRootId: threadRootIdEstimate,
-        error,
-        traceId: options.traceId ?? null
-      }
-    });
-  }
-}
-
 async function waitForInactiveMediaPersistence(media: MediaRecord[]): Promise<void> {
   const mediaIds = new Set(media.map((record) => record.media_id));
   const startedAt = Date.now();
@@ -1678,11 +1626,11 @@ const THREAD_ROOT_BULK_GET_MAX_MATCHES = 200;
 async function resolveViewerListPostIds(
   matchingPostIds: Set<string> | null,
   rootOrSinglePostIdList: string[]
-): Promise<Set<string>> {
+): Promise<{ visiblePostIds: Set<string>; matchedPostIdsByRoot: Map<string, string[]> }> {
   const rootOrSinglePostIds = new Set(rootOrSinglePostIdList);
 
   if (matchingPostIds === null) {
-    return rootOrSinglePostIds;
+    return { visiblePostIds: rootOrSinglePostIds, matchedPostIdsByRoot: new Map() };
   }
 
   const threadRootIdByPostId =
@@ -1707,7 +1655,16 @@ async function resolveViewerListPostIds(
     }
   }
 
-  return result;
+  return { visiblePostIds: result, matchedPostIdsByRoot: collectMatchedThreadPostIds(matchingPostIds, rootOrSinglePostIds, threadRootIdByPostId) };
+}
+
+export function collectMatchedThreadPostIds(matchingPostIds: Set<string>, roots: Set<string>, rootByPost: Map<string, string>): Map<string, string[]> {
+  const matches = new Map<string, string[]>();
+  for (const id of matchingPostIds) {
+    const root = rootByPost.get(id) ?? id;
+    if (root !== id && roots.has(root)) matches.set(root, [...(matches.get(root) ?? []), id]);
+  }
+  return matches;
 }
 
 async function getQuotedPostIdSet(): Promise<Set<string>> {
