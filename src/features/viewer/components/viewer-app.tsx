@@ -358,9 +358,9 @@ export function ViewerApp() {
         setDateFilterDraftFrom(nextDateFrom ?? "");
         setDateFilterDraftTo(nextDateTo ?? "");
 
-        await Promise.all([
-          refreshArchiveMetadata(),
-          loadArchivePage({
+        // Why: the metadata aggregates read whole tables; running them alongside the first
+        // page made the reopened viewer wait for them before any post appeared.
+        await loadArchivePage({
             offset: 0,
             limit: initialLimit,
             sortField: nextSortField,
@@ -374,8 +374,8 @@ export function ViewerApp() {
             dateTo: nextDateTo,
             keywordFilter: null,
             append: false
-          })
-        ]);
+          });
+        await refreshArchiveMetadata();
 
         if (!cancelled) {
           enableSessionPersistence();

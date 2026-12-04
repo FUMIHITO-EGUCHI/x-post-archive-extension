@@ -13,14 +13,11 @@ export async function countMediaByType(mediaType: MediaRecord["media_type"]): Pr
   return archiveDb.media.where("media_type").equals(mediaType).count();
 }
 
+// Why: each() walks a cursor one record at a time (~7 s for ~19k records) and held up the
+// viewer's first page; a single getAll() reads the same records in a fraction of that.
 export async function sumMediaByteSize(): Promise<number> {
-  let total = 0;
-
-  await archiveDb.media.each((record) => {
-    total += record.byte_size ?? 0;
-  });
-
-  return total;
+  const records = await archiveDb.media.toArray();
+  return records.reduce((total, record) => total + (record.byte_size ?? 0), 0);
 }
 
 export async function listMediaByPostId(xPostId: string): Promise<MediaRecord[]> {

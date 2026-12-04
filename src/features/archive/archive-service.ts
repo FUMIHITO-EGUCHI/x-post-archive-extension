@@ -15,11 +15,9 @@ import { enqueueThreadExpand } from "../../db/repositories/thread-repository";
 import {
   addPost,
   countThreadPostsByRoots,
-  countPostsByUsername,
   countPosts,
   deletePostRecord,
   getPost,
-  getLatestPostByUsername,
   getThread,
   listPostIds,
   listPostIdsByKeyword,
@@ -450,7 +448,26 @@ export async function listArchiveTagSummaries(): Promise<ArchiveTagSummaryRecord
 }
 
 export async function listArchiveUserSummaries(): Promise<UserSummary[]> {
-  const usernames = await listPostUsernames();
+  // One index getAll avoids both per-user requests and a cursor round trip per post.
+  const posts = await archiveDb.posts.orderBy("x_username").toArray();
+  const postsByUsername = new Map<string, { count: number; latestPost: PostRecord | undefined }>();
+
+  for (const post of posts) {
+    const entry = postsByUsername.get(post.x_username) ?? { count: 0, latestPost: undefined };
+    entry.count += 1;
+
+    // Equal index keys are ordered by primary key; the previous reverse lookup chose the last.
+    if (
+      typeof post.saved_at === "number" &&
+      !Number.isNaN(post.saved_at) &&
+      (entry.latestPost === undefined || post.saved_at >= entry.latestPost.saved_at)
+    ) {
+      entry.latestPost = post;
+    }
+
+    postsByUsername.set(post.x_username, entry);
+  }
+
   const summaryMap = new Map<
     string,
     {
@@ -461,53 +478,34 @@ export async function listArchiveUserSummaries(): Promise<UserSummary[]> {
     }
   >();
 
-  const summaries = await Promise.all(
-    usernames.map(async (username) => {
-      const normalizedScreenName = normalizeAuthorFilter(username);
-
-      if (normalizedScreenName === null) {
-        return null;
-      }
-
-      const [postCount, latestPost] = await Promise.all([
-        countPostsByUsername(username),
-        getLatestPostByUsername(username)
-      ]);
-
-      return {
-        displayName: latestPost?.display_name ?? username,
-        latestSavedAt: latestPost?.saved_at ?? 0,
-        postCount,
-        screenName: normalizedScreenName
-      };
-    })
-  );
-
-  for (const summary of summaries) {
-    if (summary === null || summary.postCount === 0) {
+  for (const [username, entry] of postsByUsername) {
+    const screenName = normalizeAuthorFilter(username);
+    if (screenName === null) {
       continue;
     }
 
-    const existing = summaryMap.get(summary.screenName);
+    const displayName = entry.latestPost?.display_name ?? username;
+    const latestSavedAt = entry.latestPost?.saved_at ?? 0;
+    const existing = summaryMap.get(screenName);
 
     if (existing === undefined) {
-      summaryMap.set(summary.screenName, {
-        display_name: summary.displayName,
-        latest_saved_at: summary.latestSavedAt,
-        post_count: summary.postCount,
-        screen_name: summary.screenName
+      summaryMap.set(screenName, {
+        display_name: displayName,
+        latest_saved_at: latestSavedAt,
+        post_count: entry.count,
+        screen_name: screenName
       });
       continue;
     }
 
-    existing.post_count += summary.postCount;
+    existing.post_count += entry.count;
 
-    if (summary.latestSavedAt > existing.latest_saved_at) {
-      summaryMap.set(summary.screenName, {
-        display_name: summary.displayName,
-        latest_saved_at: summary.latestSavedAt,
+    if (latestSavedAt > existing.latest_saved_at) {
+      summaryMap.set(screenName, {
+        display_name: displayName,
+        latest_saved_at: latestSavedAt,
         post_count: existing.post_count,
-        screen_name: summary.screenName
+        screen_name: screenName
       });
     }
   }
