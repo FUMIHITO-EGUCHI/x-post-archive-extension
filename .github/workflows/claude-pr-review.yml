@@ -2,6 +2,7 @@ name: Claude PR review
 
 # PR ごとの自動レビューはしない。レビューしてほしい PR に `@claude review` と
 # コメントしたときだけ動く（ADR-0004）。同じコメントで claude-mention.yml は動かない。
+# セキュリティに効くファイルを触る PR だけは claude-security-review.yml が自動で見る（ADR-0005）。
 on:
   issue_comment:
     types: [created]

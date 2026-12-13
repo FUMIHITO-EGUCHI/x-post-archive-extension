@@ -1,0 +1,177 @@
+name: Claude security review
+
+# セキュリティに効くファイルを触る PR だけ、開いたときに 1 回、セキュリティ観点に限って
+# 自動レビューする（ADR-0005）。push のたび（synchronize）には動かない。
+# 5 軸の全体レビューは従来どおり `@claude review` コメントで claude-pr-review.yml が受け持つ。
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review]
+    paths:
+      # manifest（permissions / host_permissions / CSP）
+      - wxt.config.ts
+      # service worker と content script のエントリ（viewer は含めない）
+      - src/entrypoints/background.ts
+      - src/entrypoints/x.content.ts
+      - src/entrypoints/x-main.content.ts
+      # runtime message の送信元検証・入力検証・handler
+      - src/features/runtime/**
+      - src/types/runtime.ts
+      # X の認証ヘッダー・cookie・GraphQL 傍受・MAIN world とのやり取り
+      - src/features/x/bootstrap-x-content-script.ts
+      - src/features/x/world-handshake.ts
+      - src/features/x/sensitive-headers.ts
+      - src/features/x/template-session-auth-store.ts
+      - src/features/x/tweet-detail-client.ts
+      - src/features/x/tweet-detail-template-events.ts
+      - src/features/x/install-tweet-detail-template-capture.ts
+      - src/features/x/intercept-like-bookmark-actions.ts
+      - src/features/x/observe-like-bookmark-actions.ts
+      - src/features/x/install-graphql-video-response-observer.ts
+      - src/features/x/graphql-*-events.ts
+      # 外部 zip の import と、保存先パス・MIME の検証
+      - src/features/archive/archive-maintenance-service.ts
+      - src/features/archive/archive-import-limits.ts
+      - src/features/archive/media-mime-validator.ts
+      - src/features/media-storage/opfs-path-validation.ts
+      # workflow と、CI が secrets を持って実行するスクリプト
+      - .github/workflows/**
+      - scripts/cws-publish.sh
+      # 依存（版番号だけの変更は preflight で除外する）
+      - package.json
+      - package-lock.json
+
+permissions: {}
+
+concurrency:
+  group: claude-security-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  preflight:
+    # fork からの PR と draft は対象外。fork の PR では environment を付けた job を作らない。
+    if: |
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    environment: claude  # CLAUDE_CODE_OAUTH_TOKEN は env: claude に格納
+    permissions:
+      pull-requests: read
+    outputs:
+      has_token: ${{ steps.check.outputs.has_token }}
+      needs_review: ${{ steps.scope.outputs.needs_review }}
+    steps:
+      - id: check
+        env:
+          T: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          if [ -n "$T" ]; then
+            echo "has_token=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_token=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::CLAUDE_CODE_OAUTH_TOKEN is not configured for this repository - skipping Claude workflow. Set the secret to enable."
+          fi
+      - id: scope
+        # paths に当たったのが package.json / package-lock.json の "version" 行だけの PR
+        # （リリース準備）は見ない。下の case の一覧は on.pull_request.paths と揃えること。
+        # case の * は / も含めて一致するので、`dir/*` は paths の `dir/**` と同じ範囲になる。
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          files="$(gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files" --jq '.[] | @base64')"
+          needs_review=false
+          while IFS= read -r row; do
+            [ -n "$row" ] || continue
+            name="$(base64 -d <<<"$row" | jq -r '.filename')"
+            case "$name" in
+              package.json|package-lock.json)
+                patch="$(base64 -d <<<"$row" | jq -r '.patch // ""')"
+                other="$(grep -E '^[+-]' <<<"$patch" | grep -vE '^(\+\+\+|---)' | grep -vE '^[+-][[:space:]]*"version": "[^"]*",?[[:space:]]*$' || true)"
+                if [ -n "$other" ]; then
+                  needs_review=true
+                fi
+                ;;
+              wxt.config.ts|\
+              src/entrypoints/background.ts|src/entrypoints/x.content.ts|src/entrypoints/x-main.content.ts|\
+              src/features/runtime/*|src/types/runtime.ts|\
+              src/features/x/bootstrap-x-content-script.ts|src/features/x/world-handshake.ts|\
+              src/features/x/sensitive-headers.ts|src/features/x/template-session-auth-store.ts|\
+              src/features/x/tweet-detail-client.ts|src/features/x/tweet-detail-template-events.ts|\
+              src/features/x/install-tweet-detail-template-capture.ts|\
+              src/features/x/intercept-like-bookmark-actions.ts|src/features/x/observe-like-bookmark-actions.ts|\
+              src/features/x/install-graphql-video-response-observer.ts|src/features/x/graphql-*-events.ts|\
+              src/features/archive/archive-maintenance-service.ts|src/features/archive/archive-import-limits.ts|\
+              src/features/archive/media-mime-validator.ts|src/features/media-storage/opfs-path-validation.ts|\
+              .github/workflows/*|scripts/cws-publish.sh)
+                needs_review=true
+                ;;
+              *)
+                # paths の外（docs など）は判定に使わない
+                ;;
+            esac
+          done <<<"$files"
+          echo "needs_review=$needs_review" >> "$GITHUB_OUTPUT"
+          if [ "$needs_review" != "true" ]; then
+            echo "::notice::Only version fields changed in package.json / package-lock.json - skipping security review."
+          fi
+
+  review:
+    needs: preflight
+    if: |
+      needs.preflight.outputs.has_token == 'true' &&
+      needs.preflight.outputs.needs_review == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: claude  # CLAUDE_CODE_OAUTH_TOKEN は env: claude に格納
+    permissions:
+      contents: read
+      pull-requests: write
+      id-token: write
+      actions: read  # claude-code-action queries GET /repos/:o/:r/actions/runs to attach job links
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: |
+            REPO: ${{ github.repository }}
+            PR NUMBER: ${{ github.event.pull_request.number }}
+            BASE: ${{ github.event.pull_request.base.ref }}
+
+            この PR を **セキュリティ観点だけ** でレビューする。これは Chrome 拡張（Manifest V3）で、
+            x.com 上で動く content script（ISOLATED / MAIN world）、service worker、React の viewer からなる。
+            CLAUDE.md / .claude/rules/ を参照してよい。correctness / readability / 設計 / 性能の指摘はしない。
+
+            見る観点:
+            - 権限の拡大: wxt.config.ts の permissions / host_permissions / content_scripts の matches / CSP の緩和
+            - runtime message: 送信元（sender）検証や入力検証の抜け、検証前の値を使う handler、外部から呼べる経路の追加
+            - content script の DOM 注入: innerHTML 等への未サニタイズ文字列、javascript: URL、MAIN world と ISOLATED world の境界を越えるデータの未検証利用
+            - 秘密情報の漏えい: cookie（ct0 など）・Authorization ヘッダー・token のログ出力、保存、外部送信、MAIN world への露出
+            - 外部入力: import する zip のパス（path traversal）・サイズ・MIME の検証抜け
+            - GitHub Actions: 式（dollar 記号 + 二重波括弧）で PR タイトルやブランチ名などを run に直接展開する workflow injection、pull_request_target 等での untrusted code 実行、過剰な permissions、secrets の露出、未 pin の third-party action
+            - 依存: 新規追加・メジャー更新された依存、install script を持つ依存、lockfile の resolved が npm registry 以外を指す変更
+
+            手順:
+            1. `git diff origin/${{ github.event.pull_request.base.ref }}...HEAD --stat` で変更範囲を把握する
+            2. 上の観点に関係する diff だけを読む。必要なら周辺のファイルも読む
+            3. 実際に悪用できる、または防御が明確に弱まる問題だけを指摘する。推測だけの一般論は書かない
+
+            出力:
+            - 指摘がある場合: 重要な箇所に inline comment（多くても数件）を付け、最後に `gh pr comment` で
+              「Claude security review」という見出しの summary を 1 件だけ投稿する。各指摘は 重大度（high / medium / low）・場所・悪用シナリオ・修正案 を 1〜3 行で書く
+            - 指摘がない場合: `gh pr comment` で次の 1 行だけを投稿し、他には何も投稿しない
+              `Claude security review: no security findings.`
+
+            **やってはいけないこと**:
+            - PR を merge / close / approve しない
+            - ファイルを編集・commit・push しない
+            - セキュリティ以外の指摘を書かない
+          claude_args: |
+            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*)"

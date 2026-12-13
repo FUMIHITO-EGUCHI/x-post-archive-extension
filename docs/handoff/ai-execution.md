@@ -12,7 +12,8 @@
 GitHub Issue / PR
    │
    ├─[@claude mention]─▶ claude-mention.yml       → 質問/調査/実装（track_progress）
-   └─[@claude review]──▶ claude-pr-review.yml     → 5軸レビュー（PR で頼んだときだけ）
+   ├─[@claude review]──▶ claude-pr-review.yml     → 5軸レビュー（PR で頼んだときだけ）
+   └─[PR open, 対象パス]▶ claude-security-review.yml → セキュリティだけのレビュー（自動・1 回）
 
 ローカル CLI:
    Claude Code (Opus 4.7 主担当: 調査・要件整理・ブラウザデバッグ)
@@ -37,6 +38,13 @@ GitHub Issue / PR
 - やること: 5軸（correctness / readability / architecture / security / performance）で diff レビュー、重要箇所に inline comment、軽微指摘は summary 1件
 - 触らない: merge / close / approve
 
+### 2.3 `claude-security-review.yml`
+
+- 発火: PR を開いた / reopen した / ready for review にしたときに 1 回だけ（push のたびには動かない）。ただし PR がセキュリティに効くファイル（manifest、background と content script のエントリ、runtime message、X の認証ヘッダー・cookie・GraphQL 傍受まわり、zip import の検証、workflow、`scripts/cws-publish.sh`、`package.json` / `package-lock.json`）を触っているときに限る。一覧は workflow の `paths` を参照。draft と fork の PR、`package*.json` の版番号だけの変更は除外（ADR-0005）
+- やること: セキュリティ観点だけで diff を見る。指摘があれば重要箇所に inline comment と summary 1件、なければ `Claude security review: no security findings.` の 1 行だけ
+- 開いたあとの push は再レビューしない。もう一度見てほしいときは `@claude review` をコメントするか、Actions 画面から再実行する
+- 触らない: merge / close / approve / ファイル編集
+
 ---
 
 ## 3. Claude Code / Codex の役割分担
@@ -47,6 +55,7 @@ GitHub Issue / PR
 | ブラウザ / CDP デバッグ | Claude Code | DevTools MCP を持つ |
 | 実装 | Codex | Issue 本文に `implement:` で明示 |
 | 差分レビュー | Claude (Action) | 頼んだときだけ。PR に `@claude review` とコメント（claude-pr-review.yml） |
+| セキュリティレビュー | Claude (Action) | セキュリティに効くファイルを触る PR を開いたとき自動で 1 回（claude-security-review.yml） |
 | ドキュメント整理 / コミット整形 | Codex or Claude | どちらでも可 |
 
 ルーティングを workflow 単位で固定化したくなったら **`github/gh-aw` (GitHub Agentic Workflows)** で engine を `codex` に切り替えた workflow を追加する。MVP では未導入。
@@ -130,7 +139,7 @@ CI 利用がサブスク枠を圧迫する／コスト予測を独立させた�
 
 人間がコードを読まずに accept できる前提で運用する。3点ゲート全部通過で完了：
 
-1. **AI review OK** — レビューを頼んだ PR では、`claude-pr-review.yml` の 5軸レビュー（correctness / readability / architecture / security / performance）通過
+1. **AI review OK** — レビューを頼んだ PR では、`claude-pr-review.yml` の 5軸レビュー（correctness / readability / architecture / security / performance）通過。セキュリティに効くファイルを触る PR では、`claude-security-review.yml` の指摘が解消済み
 2. **CI green** — typecheck / build / test pass
 3. **Human evidence verification** — Issue Template の "Evidence of acceptance" 手順を AI が実機で実行し、出力／スクショ／ログを Issue に貼った状態を、人間が確認
 

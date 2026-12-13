@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted（Claude の PR レビューの自動実行については ADR-0005 で一部改めた）
 
 ## Date
 
@@ -29,5 +29,5 @@ Accepted
 
 - `.github/workflows/claude-issue-triage.yml`、`.github/workflows/sync-labels.yml`、`.github/labels.yml`、`scripts/sync-labels.mjs`、`scripts/sync-labels.sh`、`scripts/commit-msg`、`scripts/check-commit-message.mjs` を削除する。既存 GitHub ラベルは残る。
 - `sh scripts/setup-hooks.sh` を再実行すると、ローカルの `.git/hooks/commit-msg` は削除される。worktree 等では Git が返す hooks ディレクトリを使う。
-- `claude-pr-review.yml` は `issue_comment` で発火する。`claude-mention.yml` は PR 上の `@claude review` では動かない。
+- `claude-pr-review.yml` は `issue_comment` で発火する。セキュリティに効くファイルを触る PR だけは、ADR-0005 の `claude-security-review.yml` が開いた時点で自動レビューする。`claude-mention.yml` は PR 上の `@claude review` では動かない。
 - 関連 Issue は必要に応じて PR 本文で参照する。Issue の close 判断は引き続き人間が持つ。
